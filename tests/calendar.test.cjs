@@ -24,3 +24,10 @@ test('multi-day all-day event ends on its last day',()=>assert.equal(when(['DTST
 test('next January needs no year in December',()=>assert.equal(context.CalendarImport.describeWhen(parse(['DTSTART;VALUE=DATE:20270105'])[0].event,new Date(2026,11,28)),'Tue, all day'));
 test('another year is spelled out',()=>assert.equal(when(['DTSTART;VALUE=DATE:20271010']),'Sun, Oct 10, 2027, all day'));
 test('repeats are described',()=>{const repeat=(...l)=>context.CalendarImport.describeRepeat(parse(['DTSTART:20261010T120000Z',...l])[0].event);assert.equal(repeat(),'');assert.equal(repeat('RRULE:FREQ=WEEKLY'),'Repeats every week');assert.equal(repeat('RRULE:FREQ=DAILY;INTERVAL=2'),'Repeats every 2 days');});
+
+const chicago=['BEGIN:VTIMEZONE','TZID:America/Chicago','BEGIN:DAYLIGHT','DTSTART:20070311T020000','RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=2SU','TZOFFSETFROM:-0600','TZOFFSETTO:-0500','END:DAYLIGHT','BEGIN:STANDARD','DTSTART:20071104T020000','RRULE:FREQ=YEARLY;BYMONTH=11;BYDAY=1SU','TZOFFSETFROM:-0500','TZOFFSETTO:-0600','END:STANDARD','END:VTIMEZONE'];
+const zoned=(start,end)=>context.CalendarImport.parse(['BEGIN:VCALENDAR','VERSION:2.0',...chicago,'BEGIN:VEVENT','UID:zoned',`DTSTART;TZID=America/Chicago:${start}`,`DTEND;TZID=America/Chicago:${end}`,'END:VEVENT','END:VCALENDAR'].join('\r\n'))[0];
+const dates=item=>new URL(item.url).searchParams.get('dates');
+test('named zone converts to UTC in winter',()=>assert.equal(dates(zoned('20270110T090000','20270110T103000')),'20270110T150000Z/20270110T163000Z'));
+test('named zone converts to UTC in summer',()=>assert.equal(dates(zoned('20270710T090000','20270710T103000')),'20270710T140000Z/20270710T153000Z'));
+test('named zone gives the right moment for the list',()=>assert.equal(zoned('20270710T090000','20270710T103000').event.startDate.toJSDate().toISOString(),'2027-07-10T14:00:00.000Z'));
