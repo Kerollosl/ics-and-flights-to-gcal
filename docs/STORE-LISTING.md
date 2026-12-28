@@ -6,12 +6,12 @@ Placeholders to fill: `TODO_PRIVACY_URL`, `TODO_SUPPORT_URL`, `TODO_AUTHOR`.
 Preview .ics calendar files on your device, then open each event in Google Calendar. No sign-in, no account access.
 
 ## Long description
-Pick one or more .ics files (from an invitation, an airline, a school or a club) and see every event in a clear list. Click Open to get a pre-filled Google Calendar event page in a new tab, review it, and save it yourself.
+Pick one or more .ics files (from an invitation, an airline, a school or a club) and see every event in a clear list. Open one event or all of them to get a pre-filled Google Calendar event page in a new tab, review it, and save it yourself.
 
 - Files are read inside the popup on your device. Nothing is uploaded.
 - No sign-in and no access to your Google account. Events reach Google Calendar only when you click Open (the event details are placed in the Google Calendar URL for that tab).
 - Handles UTC, named time zones, floating times, all-day events and recurrence rules.
-- "Open all" opens at most 10 tabs at once, after a confirmation.
+- Opens at most 10 tabs at a time, and marks each event you have opened.
 - If a file cannot be imported (for example, a modified occurrence of a repeating event), the popup tells you why.
 
 Unofficial: not affiliated with, endorsed by, or sponsored by Google. Google Calendar is a trademark of Google LLC.

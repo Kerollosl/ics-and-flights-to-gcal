@@ -7,42 +7,36 @@
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
-  <div class="container">
-    <header>
-      <h1>Import calendar files</h1>
-      <p class="tagline">Preview events locally, then save in Google Calendar.</p>
-    </header>
-
-    <!-- Upload area -->
-    <div id="drop-zone" class="drop-zone" role="button" tabindex="0" aria-label="Choose .ics calendar files" aria-describedby="drop-zone-help">
-      <div class="drop-icon">
-        <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/>
-          <polyline points="17 8 12 3 7 8"/>
-          <line x1="12" y1="3" x2="12" y2="15"/>
-        </svg>
-      </div>
-      <p>Choose <strong>.ics</strong> file(s)<br><span id="drop-zone-help">Drop files here or click to browse</span></p>
-      <input type="file" id="fileInput" accept=".ics" multiple hidden>
+  <header>
+    <div>
+      <h1 id="title" tabindex="-1">ICS to Google Calendar</h1>
+      <p id="subtitle" hidden></p>
     </div>
+    <button type="button" id="change-files" class="btn-quiet" hidden>Change files</button>
+  </header>
 
-    <!-- Event preview (hidden until file loaded) -->
-    <div id="event-preview" class="event-preview" hidden>
-      <div id="event-list" aria-live="polite"></div>
-    </div>
+  <main>
+    <div id="issues" class="issues" role="alert" hidden></div>
 
-    <!-- Status message -->
-    <div id="status" class="status" role="status" aria-live="polite" hidden></div>
+    <button type="button" id="drop-zone" class="drop-zone">
+      <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M12 13v5M9.5 15.5h5"/>
+      </svg>
+      <span class="btn-primary">Choose .ics files</span>
+      <span class="drop-hint">or drop them here</span>
+    </button>
+    <input type="file" id="file-input" accept=".ics,text/calendar" multiple hidden>
 
-    <footer>
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-      <p>Files are read on your device. Events go to Google Calendar only when you click Open.</p>
-    </footer>
-  </div>
+    <ul id="event-list" class="event-list" hidden></ul>
+  </main>
+
+  <footer>
+    <button type="button" id="open-all" class="btn-primary" hidden></button>
+    <p id="hint" role="status"></p>
+  </footer>
 
   <script src="ical.min.js"></script>
   <script src="calendar.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>
-

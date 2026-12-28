@@ -1,156 +1,107 @@
 /**
- * ICS to Google Calendar — Popup Script
- * Parses .ics files using ical.js and generates Google Calendar template URLs.
+ * ICS to Google Calendar: popup script.
+ * Reads .ics files on the device, lists their events, and opens each one as a
+ * pre-filled Google Calendar page.
  */
 
-const dropZone = document.getElementById('drop-zone');
-const fileInput = document.getElementById('fileInput');
-const preview = document.getElementById('event-preview');
-const eventList = document.getElementById('event-list');
-const statusEl = document.getElementById('status');
+const $ = (id) => document.getElementById(id);
+const titleEl = $('title');
+const subtitleEl = $('subtitle');
+const changeFiles = $('change-files');
+const issuesEl = $('issues');
+const dropZone = $('drop-zone');
+const fileInput = $('file-input');
+const eventList = $('event-list');
+const openAll = $('open-all');
+const hint = $('hint');
 
-// Store parsed GCal URLs for "Open All"
-let parsedUrls = [];
-const parsedEventKeys = new Set();
+const APP_NAME = 'ICS to Google Calendar';
+const IMPORT_URL = 'https://calendar.google.com/calendar/r/settings/export';
+const MAX_BATCH = 10;
+const { describeWhen, describeRepeat, isAllDay } = CalendarImport;
 
-// Store file groups: [{ filename, events: [{ event, url }] }]
-let fileGroups = [];
-let parseWarnings = [];
+// One entry per listed event: { event, url, row, tabId }. tabId is set once opened.
+let items = [];
+// Changes whenever new files are loaded, so older reads and tab batches stop.
+let session = 0;
 
-// ─── File Input ───────────────────────────────────────────────────────────────
+// ─── Choosing files ───────────────────────────────────────────────────────────
 
 dropZone.addEventListener('click', () => fileInput.click());
+changeFiles.addEventListener('click', () => fileInput.click());
 
-dropZone.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter' || e.key === ' ') {
-    e.preventDefault();
-    fileInput.click();
-  }
+fileInput.addEventListener('change', () => {
+  const files = Array.from(fileInput.files);
+  fileInput.value = ''; // Lets the same file be chosen again.
+  if (files.length) loadFiles(files);
 });
 
-dropZone.addEventListener('dragover', (e) => {
+// The whole popup accepts drops, in both views.
+let dragDepth = 0;
+function setDragging(on) {
+  if (!on) dragDepth = 0;
+  document.body.classList.toggle('dragging', on);
+}
+document.addEventListener('dragenter', () => { dragDepth++; setDragging(true); });
+document.addEventListener('dragleave', () => { if (--dragDepth <= 0) setDragging(false); });
+document.addEventListener('dragover', (e) => e.preventDefault());
+document.addEventListener('drop', (e) => {
   e.preventDefault();
-  dropZone.classList.add('drag-over');
+  setDragging(false);
+  const files = Array.from(e.dataTransfer.files);
+  if (files.length) loadFiles(files);
 });
 
-dropZone.addEventListener('dragleave', () => {
-  dropZone.classList.remove('drag-over');
-});
+// ─── Reading files ────────────────────────────────────────────────────────────
 
-dropZone.addEventListener('drop', (e) => {
-  e.preventDefault();
-  dropZone.classList.remove('drag-over');
-  const files = Array.from(e.dataTransfer.files).filter(f => /\.ics$/i.test(f.name));
-  if (files.length) {
-    processFiles(files);
-  } else {
-    showStatus('Please drop valid .ics file(s).', 'error');
-  }
-});
-
-fileInput.addEventListener('change', (e) => {
-  const files = Array.from(e.target.files).filter(f => /\.ics$/i.test(f.name));
-  if (files.length) processFiles(files);
-});
-
-// ─── Loading State ───────────────────────────────────────────────────────────
-
-function showLoading() {
-  dropZone.classList.add('loading');
-  const p = dropZone.querySelector('p');
-  p.replaceChildren('Reading calendar files', Object.assign(document.createElement('span'), {className: 'loading-dots'}));
-  dropZone.setAttribute('aria-busy', 'true');
+function isCalendarFile(file) {
+  return /\.ics$/i.test(file.name) || file.type === 'text/calendar';
 }
 
-function hideLoading() {
-  dropZone.classList.remove('loading');
-  const p = dropZone.querySelector('p');
-  const strong = document.createElement('strong'); strong.textContent = '.ics';
-  const help = document.createElement('span'); help.id = 'drop-zone-help'; help.textContent = 'Drop files here or click to browse';
-  p.replaceChildren('Choose ', strong, ' file(s)', document.createElement('br'), help);
-  dropZone.removeAttribute('aria-busy');
-}
+async function loadFiles(files) {
+  const current = ++session;
+  const results = await Promise.all(files.map(readFile));
+  if (current !== session) return;
 
-// ─── File Processing ──────────────────────────────────────────────────────────
-
-function processFiles(files) {
-  let remaining = files.length;
-  let errors = [];
-  fileGroups = [];
-  parseWarnings = [];
-  parsedUrls = [];
-  parsedEventKeys.clear();
-  showLoading();
-
-  files.forEach((file) => {
-    const reader = new FileReader();
-    reader.onerror = () => {
-      errors.push(`${file.name} (could not be read)`);
-      remaining--;
-      if (remaining === 0) finishProcessing(errors);
-    };
-    reader.onload = () => {
-      try {
-        const group = parseFile(file.name, reader.result);
-        if (group) fileGroups.push(group);
-      } catch (err) {
-        errors.push(`${file.name} (${err && err.message ? err.message : 'unknown error'})`);
-      }
-      remaining--;
-      if (remaining === 0) finishProcessing(errors);
-    };
-    reader.readAsText(file);
+  const seen = new Set();
+  const issues = [];
+  items = [];
+  results.forEach(({ name, events, error }) => {
+    if (error) {
+      issues.push({ name, text: error });
+      return;
+    }
+    events.warnings.forEach((text) => issues.push({ name, text }));
+    if (!events.length && !events.warnings.length) issues.push({ name, text: 'No events in this file.' });
+    events.forEach(({ event, url }) => {
+      const key = `${event.uid}|${event.startDate}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      items.push({ event, url });
+    });
   });
+  items.sort((a, b) => a.event.startDate.toJSDate() - b.event.startDate.toJSDate());
+
+  render(issues);
 }
 
-function parseFile(filename,icsText){
- const parsed=CalendarImport.parse(icsText);
- (parsed.warnings||[]).forEach(w=>parseWarnings.push(`${filename}: ${w}`));
- const events=parsed.filter(({event})=>{const key=`${event.uid}|${event.startDate.toString()}`;if(parsedEventKeys.has(key))return false;parsedEventKeys.add(key);return true;});if(!events.length)return null;
- events.forEach(({url})=>parsedUrls.push(url));return {filename,events};
-}
-
-function finishProcessing(errors) {
-  hideLoading();
-
-  if (!fileGroups.length) {
-    showStatus(
-      errors.length
-        ? `Could not parse: ${errors.join('; ')}`
-        : parseWarnings.length
-          ? `No events to open. ${parseWarnings.join('; ')}`
-          : 'No events found in the uploaded file(s).',
-      'error'
-    );
-    return;
+async function readFile(file) {
+  const { name } = file;
+  if (!isCalendarFile(file)) return { name, error: 'Not an .ics file.' };
+  let text;
+  try {
+    text = await file.text();
+  } catch {
+    return { name, error: 'This file could not be read.' };
   }
-
-  renderEvents(fileGroups);
-  const warningText = parseWarnings.length ? `Note: ${parseWarnings.join('; ')}` : '';
-  if (errors.length) {
-    showStatus(`Could not parse: ${errors.join('; ')}${warningText ? `. ${warningText}` : ''}`, 'error');
-  } else if (warningText) {
-    showStatus(warningText, 'warning');
-  } else {
-    hideStatus();
+  try {
+    return { name, events: CalendarImport.parse(text) };
+  } catch (err) {
+    return { name, error: err?.message || 'This file could not be read.' };
   }
-
-  // Animate transition from drop zone to event list
-  dropZone.classList.add('fade-out');
-  setTimeout(() => {
-    dropZone.style.display = 'none';
-    dropZone.classList.remove('fade-out');
-    preview.style.display = 'block';
-    preview.classList.add('fade-in');
-    preview.querySelector('button')?.focus();
-  }, 200);
 }
-
-const {isAllDay}=CalendarImport;
 
 // ─── Rendering ────────────────────────────────────────────────────────────────
-
-const MAX_OPEN_ALL = 10;
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -159,131 +110,142 @@ function el(tag, className, text) {
   return node;
 }
 
-function describeTimes(event) {
-  const allDay = isAllDay(event.startDate);
-  const start = event.startDate ? event.startDate.toJSDate() : null;
-  const end = event.endDate ? event.endDate.toJSDate() : null;
-  if (!start) return 'No date';
-  if (allDay) {
-    let range = formatDateOnly(start);
-    if (end) {
-      // ICS all-day end is exclusive. Step back one calendar day (setDate keeps
-      // this correct across DST changes, unlike subtracting 86400000 ms).
-      const lastDay = new Date(end);
-      lastDay.setDate(lastDay.getDate() - 1);
-      if (!isSameDay(start, lastDay)) range += ` — ${formatDateOnly(lastDay)}`;
-    }
-    return range;
+function render(issues = []) {
+  const hasEvents = items.length > 0;
+  titleEl.textContent = hasEvents ? plural(items.length, 'event') : APP_NAME;
+  const hasTimes = items.some(({ event }) => !isAllDay(event.startDate));
+  subtitleEl.textContent = hasTimes ? `Times in ${timeZoneName()}` : '';
+  subtitleEl.hidden = !hasTimes;
+  changeFiles.hidden = !hasEvents;
+  dropZone.hidden = hasEvents;
+  eventList.hidden = !hasEvents;
+
+  renderIssues(issues);
+  eventList.replaceChildren(...items.map(renderEvent));
+  eventList.scrollTop = 0;
+  updateActions();
+  // Focus the count, not a button, so a stray Enter cannot open tabs.
+  if (hasEvents) titleEl.focus();
+}
+
+function renderIssues(issues) {
+  issuesEl.hidden = !issues.length;
+  issuesEl.replaceChildren(...issues.map(({ name, text }) => {
+    const row = el('p');
+    row.append(el('strong', '', name), ` ${text}`);
+    return row;
+  }));
+  if (issues.some(({ text }) => text.includes(CalendarImport.USE_IMPORT))) {
+    const link = el('button', 'btn-link', 'Open Google Calendar import');
+    link.type = 'button';
+    link.addEventListener('click', () => chrome.tabs.create({ url: IMPORT_URL }));
+    issuesEl.append(link);
   }
-  if (end && !isSameDay(start, end)) return `${formatDateTime(start)} — ${formatDateTime(end)}`;
-  const endStr = end ? formatTime(end) : '';
-  return endStr ? `${formatDateTime(start)} — ${endStr}` : formatDateTime(start);
 }
 
-function renderEvents(groups) {
-  const frag = document.createDocumentFragment();
-  const totalEvents = groups.reduce((sum, g) => sum + g.events.length, 0);
-  const multiFile = groups.length > 1;
+function renderEvent(item) {
+  const { event } = item;
+  const start = event.startDate.toJSDate();
 
-  if (totalEvents > 1) {
-    frag.append(el('p', 'events-header', `${totalEvents} events ready to review`));
-    const label = totalEvents > MAX_OPEN_ALL
-      ? `Open first ${MAX_OPEN_ALL} of ${totalEvents} events`
-      : `Open ${totalEvents} events in Google Calendar`;
-    const openAll = el('button', 'btn-open-all', label);
-    openAll.type = 'button';
-    openAll.addEventListener('click', () => {
-      const urls = parsedUrls.slice(0, MAX_OPEN_ALL);
-      const note = parsedUrls.length > MAX_OPEN_ALL
-        ? `Open the first ${MAX_OPEN_ALL} of ${parsedUrls.length} events in new tabs? Use the Open buttons for the rest.`
-        : `Open ${urls.length} new tabs in Google Calendar?`;
-      if (!window.confirm(note)) return;
-      urls.forEach((url, i) => {
-        setTimeout(() => chrome.tabs.create({ url, active: false }), i * 300);
-      });
-    });
-    frag.append(openAll);
+  const date = el('span', 'event-date');
+  date.append(
+    el('span', 'event-month', start.toLocaleDateString('en-US', { month: 'short' })),
+    el('span', 'event-day', String(start.getDate()))
+  );
+
+  const body = el('span', 'event-body');
+  body.append(el('span', 'event-title', event.summary || 'Untitled event'));
+  [describeWhen(event), event.location, describeRepeat(event)]
+    .filter(Boolean)
+    .forEach((text) => body.append(el('span', 'event-meta', text)));
+
+  item.row = el('button', 'event');
+  item.row.type = 'button';
+  item.row.append(date, body, el('span', 'event-action', 'Open'));
+  item.row.addEventListener('click', () => openFromRow(item));
+
+  const li = el('li');
+  li.append(item.row);
+  return li;
+}
+
+function updateActions() {
+  const left = items.filter((item) => item.tabId === undefined).length;
+  const opened = items.length - left;
+
+  openAll.hidden = !items.length;
+  openAll.textContent = openAllLabel(left, opened);
+
+  if (!items.length) hint.textContent = 'Files are read on your device. No sign-in needed.';
+  else if (opened) hint.textContent = `${opened} of ${items.length} opened. Press Save on each page to keep it.`;
+  else hint.textContent = 'You check and save each event in Google Calendar.';
+}
+
+function openAllLabel(left, opened) {
+  if (!left) return opened > 1 ? 'Go to the opened tabs' : 'Go to the opened tab';
+  if (items.length === 1) return 'Open in Google Calendar';
+  if (left > MAX_BATCH) return `Open ${opened ? 'next' : 'first'} ${MAX_BATCH} of ${left}`;
+  return opened ? `Open the other ${left}` : `Open all ${left} in Google Calendar`;
+}
+
+// ─── Opening events ───────────────────────────────────────────────────────────
+
+// Focusing a new tab closes the popup and loses the list, so when there are
+// several events their tabs open in the background.
+async function openItem(item, active) {
+  const tab = await chrome.tabs.create({ url: item.url, active });
+  item.tabId = tab.id;
+  item.row.classList.add('opened');
+  item.row.querySelector('.event-action').textContent = 'Opened';
+  updateActions();
+}
+
+async function goToTab(item) {
+  try {
+    await chrome.tabs.update(item.tabId, { active: true });
+  } catch {
+    await openItem(item, true); // The tab was closed.
   }
-
-  let globalIndex = 0;
-  groups.forEach(({ filename, events }) => {
-    if (multiFile) frag.append(el('div', 'file-group-label', filename));
-    events.forEach(({ event }) => {
-      const idx = globalIndex++;
-      const title = event.summary || 'Untitled Event';
-      const card = el('div', 'event-card');
-      card.append(el('div', 'ev-title', title));
-      const meta = el('div', 'ev-meta');
-      meta.append(el('span', '', describeTimes(event)));
-      if (event.location) meta.append(el('span', '', event.location));
-      card.append(meta);
-      const actions = el('div', 'ev-actions');
-      const btn = el('button', 'btn btn-gcal', 'Open');
-      btn.type = 'button';
-      btn.setAttribute('aria-label', `Open ${title} in Google Calendar`);
-      btn.addEventListener('click', () => chrome.tabs.create({ url: parsedUrls[idx] }));
-      actions.append(btn);
-      card.append(actions);
-      frag.append(card);
-    });
-  });
-
-  const wrap = el('div', 'reset-link-wrap');
-  const reset = el('button', 'reset-link', 'Choose different files');
-  reset.type = 'button';
-  reset.addEventListener('click', () => resetUI());
-  wrap.append(reset);
-  frag.append(wrap);
-  eventList.replaceChildren(frag);
 }
 
-function resetUI() {
-  preview.style.display = 'none';
-  preview.classList.remove('fade-in');
-  dropZone.style.display = '';
-  dropZone.classList.remove('fade-out');
-  eventList.replaceChildren();
-  dropZone.focus();
-  fileInput.value = '';
-  parsedUrls = [];
-  parsedEventKeys.clear();
-  fileGroups = [];
-  parseWarnings = [];
-  hideStatus();
+async function openFromRow(item) {
+  if (item.opening) return;
+  item.opening = true;
+  try {
+    if (item.tabId === undefined) await openItem(item, items.length === 1);
+    else await goToTab(item);
+  } catch {
+    hint.textContent = 'That tab could not be opened. Try again.';
+  } finally {
+    item.opening = false;
+  }
 }
+
+openAll.addEventListener('click', async () => {
+  const batch = items.filter((item) => item.tabId === undefined).slice(0, MAX_BATCH);
+  if (!batch.length || items.length === 1) {
+    openFromRow(items[0]);
+    return;
+  }
+  const current = session;
+  openAll.disabled = true;
+  for (const item of batch) {
+    if (current !== session) break;
+    await openFromRow(item);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  }
+  openAll.disabled = false;
+});
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-function formatDateTime(date) {
-  return date.toLocaleDateString('en-US', {
-    weekday: 'short', month: 'short', day: 'numeric', year: 'numeric',
-    hour: 'numeric', minute: '2-digit'
-  });
+function plural(count, noun) {
+  return `${count} ${noun}${count === 1 ? '' : 's'}`;
 }
 
-function formatDateOnly(date) {
-  return date.toLocaleDateString('en-US', {
-    weekday: 'short', month: 'short', day: 'numeric', year: 'numeric'
-  });
+function timeZoneName() {
+  const parts = new Intl.DateTimeFormat('en-US', { timeZoneName: 'longGeneric' }).formatToParts(new Date());
+  return parts.find(({ type }) => type === 'timeZoneName')?.value || 'your time zone';
 }
 
-function formatTime(date) {
-  return date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-}
-
-function isSameDay(a, b) {
-  return a.getFullYear() === b.getFullYear() &&
-    a.getMonth() === b.getMonth() &&
-    a.getDate() === b.getDate();
-}
-
-function showStatus(msg, type) {
-  statusEl.textContent = msg;
-  statusEl.className = `status status-${type}`;
-  statusEl.style.display = 'block';
-}
-
-function hideStatus() {
-  statusEl.style.display = 'none';
-}
-
+render();
