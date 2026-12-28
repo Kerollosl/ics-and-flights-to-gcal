@@ -41,11 +41,11 @@ A cool-tinted neutral palette keeps the popup at home in Chrome and macOS. Blue 
 
 **Body Font:** System sans (`-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif`)
 
-Use 14px/600 for the popup title, 13px/600 for actions and event titles, and 11-12px for supporting details. The product does not need a display face: clarity at 360px is the personality.
+Use 16px/600 for the title, 14px/600 for event titles and the primary button, and 12px for supporting details. Phones step each of these up. The product does not need a display face: clarity at 360px is the personality.
 
 ## Layout
 
-The popup is a fixed 360px column. Keep a 20px horizontal gutter. The first state contains one upload task; the review state contains one summary and a compact ruled list. Vertical motion is limited to the transition between those states.
+The popup is a 360px column, at most 600px tall, with a 16px gutter. On touch devices it fills the screen. The first state contains one upload task; the review state contains the event count, a ruled list, and the primary action. Only the list scrolls, so the primary action is always in view.
 
 ## Elevation & Depth
 
@@ -59,15 +59,19 @@ Use an 8px radius for controls and a 12px radius only for the upload target. Avo
 
 ### Upload target
 
-The upload target is a dashed, low-contrast surface that becomes blue only on drag-over or keyboard focus. Its language names the file type and the next step once, without repeating the privacy promise.
+A dashed, low-contrast surface holding one filled "Choose .ics files" button. The whole popup accepts dropped files, and the target turns blue while files are dragged over it.
 
 ### Event list
 
-Events are ruled rows: title and time lead; location is secondary; the per-event action remains small. A multi-event import earns one full-width bulk action above the list.
+One list in date order, whichever file the events came from. Each row is a single button: the date leads, then title, time, location and repeat. A row that has been opened says so, and pressing it again returns to its tab.
 
 ### Buttons
 
-The bulk handoff action is filled blue. Per-event and ancillary actions are text or outlined controls, so the user can identify the next dominant step immediately.
+One filled blue button per state. In review it always names the next step: open all, open the next 10, open the rest, or go to the opened tabs. Several events open in background tabs, because focusing a new tab closes the popup.
+
+### Problems
+
+A single muted box above the list names each file and what happened in plain words. It links to Google Calendar's own import only when that would fix it.
 
 ## Do's and Don'ts
 

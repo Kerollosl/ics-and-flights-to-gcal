@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "ICS to Google Calendar",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Preview .ics calendar files on your device, then open each event in Google Calendar. No sign-in, no account access.",
   "minimum_chrome_version": "111",
   "author": "Kerollos Lowandy",
