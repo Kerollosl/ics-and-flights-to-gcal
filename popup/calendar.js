@@ -54,7 +54,7 @@
  function parse(text){
   let comp;
   try{comp=new ICAL.Component(ICAL.parse(text));}catch(e){throw Error('Not a valid calendar file.');}
-  comp.getAllSubcomponents('vtimezone').forEach(c=>ICAL.TimezoneService.register(new ICAL.Timezone(c)));
+  comp.getAllSubcomponents('vtimezone').forEach(c=>ICAL.TimezoneService.register(c));
   const seen=new Set();const warnings=[];let overrides=0;
   const events=comp.getAllSubcomponents('vevent').flatMap(c=>{
    if(c.getFirstPropertyValue('status')==='CANCELLED')return [];
